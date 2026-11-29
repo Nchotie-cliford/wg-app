@@ -6,13 +6,15 @@ import { CATEGORIES, categoryEmoji } from "@/lib/categories";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
+import { AmountPreview } from "@/components/ui/AmountPreview";
+import { formatCents } from "@/lib/money";
 
 type MemberOption = { id: number; name: string; emoji: string };
 type RecurringItem = {
   id: number;
   title: string;
   category: string;
-  amount: number;
+  amountCents: number;
   addedById: number;
   paidBy: { name: string; emoji: string };
 };
@@ -27,6 +29,7 @@ export function RecurringManager({
   meId: number;
 }) {
   const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
 
   return (
     <Card className="p-4">
@@ -64,7 +67,7 @@ export function RecurringManager({
                 {r.title}
                 <span className="text-ink/50">
                   {" "}
-                  · {r.amount.toFixed(2)} € · {r.paidBy.emoji} {r.paidBy.name}
+                  · {formatCents(r.amountCents)} · {r.paidBy.emoji} {r.paidBy.name}
                 </span>
               </span>
               {r.addedById === meId && (
@@ -83,7 +86,10 @@ export function RecurringManager({
           ))}
 
           <form
-            action={addRecurringExpense}
+            action={async (fd) => {
+              await addRecurringExpense(fd);
+              setAmount("");
+            }}
             className="flex flex-col gap-2 border-t-2 border-dashed border-ink/20 pt-3"
           >
             <Input name="title" placeholder="e.g. Internet" required />
@@ -95,14 +101,21 @@ export function RecurringManager({
                   </option>
                 ))}
               </Select>
-              <Input
-                name="amount"
-                type="text"
-                inputMode="decimal"
-                placeholder="0,00 €"
-                className="max-w-28 text-right"
-                required
-              />
+              <div className="flex max-w-32 flex-col items-end gap-0.5">
+                <Input
+                  name="amount"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="0,00 €"
+                  className="text-right"
+                  aria-label="Monthly amount"
+                  required
+                />
+                <AmountPreview value={amount} />
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <Select name="paidById" defaultValue={meId} className="flex-1">

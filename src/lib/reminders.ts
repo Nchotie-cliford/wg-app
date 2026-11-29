@@ -2,7 +2,8 @@ import "server-only";
 import { prisma } from "./prisma";
 import { getMembers, getBalances } from "./data";
 import { getWeekAssignments, getBlockedMemberIds } from "./cleaning";
-import { computeSettlements, euro } from "./balances";
+import { computeSettlements } from "./balances";
+import { formatCents } from "./money";
 import { currentWeekStart } from "./week";
 import { notify, type NotificationInput } from "./notify";
 
@@ -16,7 +17,7 @@ import { notify, type NotificationInput } from "./notify";
  *   morning  Thu/Fri  "You missed X" + "X wasn't finished" (previous week)
  *   evening  Sun/Mon  "Halfway" reminder for unfinished jobs
  *   evening  Tue/Wed  "Last call" reminder for unfinished jobs
- *   evening  Sun/Mon  "You owe" nudge (balance below -5 €)
+ *   evening  Sun/Mon  "You owe" nudge (balance below -5 €, pending payments count)
  */
 
 type Weekday = "Sun" | "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat";
@@ -31,7 +32,7 @@ export function flatWeekday(date: Date): Weekday {
 }
 
 const DAY_MS = 86_400_000;
-const OWE_THRESHOLD = 5; // euros
+const OWE_THRESHOLD_CENTS = 500;
 const INBOX_RETENTION_DAYS = 90;
 
 const weekKey = (weekStart: Date) => weekStart.toISOString().slice(0, 10);
@@ -172,20 +173,23 @@ export async function unfinishedNotices(
 export async function oweNotices(now: Date): Promise<NotificationInput[]> {
   const members = await getMembers();
   const { balances } = await getBalances(members);
-  const settlements = computeSettlements(balances);
+  // Payments still waiting for confirmation count as made: no nagging
+  // someone who already paid.
+  const projected = balances.map((b) => ({ member: b.member, netCents: b.projectedNetCents }));
+  const settlements = computeSettlements(projected);
   const week = weekKey(currentWeekStart(now));
 
-  return balances
-    .filter((b) => b.net < -OWE_THRESHOLD)
+  return projected
+    .filter((b) => b.netCents < -OWE_THRESHOLD_CENTS)
     .map((b) => {
       const pay = settlements
         .filter((s) => s.from.id === b.member.id)
-        .map((s) => `${s.to.name} ${euro(s.amount)}`)
+        .map((s) => `${s.to.name} ${formatCents(s.amountCents)}`)
         .join(", ");
       return {
         memberId: b.member.id,
         category: "money" as const,
-        title: `🤝 You owe ${euro(-b.net)}`,
+        title: `🤝 You owe ${formatCents(-b.netCents)}`,
         body: pay ? `Settle up: ${pay}.` : "Open Balances to settle up.",
         url: "/balances",
         dedupeKey: `owe:${week}`,

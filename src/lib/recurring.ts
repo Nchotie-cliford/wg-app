@@ -55,7 +55,7 @@ export async function generateDueRecurringExpenses(date = new Date()) {
       });
       if (claimed.count === 0) return null;
 
-      const totalCents = Math.round(r.amount * 100);
+      const totalCents = r.amountCents;
       const shares = splitEvenCents(
         totalCents,
         members.map((m) => m.id),
@@ -65,15 +65,16 @@ export async function generateDueRecurringExpenses(date = new Date()) {
         select: {
           id: true,
           title: true,
-          amount: true,
+          amountCents: true,
           paidById: true,
           shares: { select: { memberId: true, cents: true } },
         },
         data: {
           title: r.title,
           category: r.category,
-          amount: totalCents / 100,
+          amountCents: totalCents,
           paidById: r.paidById,
+          createdById: r.addedById,
           recurringId: r.id,
           shares: {
             create: Object.entries(shares).map(([memberId, cents]) => ({

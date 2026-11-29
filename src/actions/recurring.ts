@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireMember } from "@/lib/session";
 import { CATEGORIES } from "@/lib/categories";
-import { euroToCents } from "@/lib/money";
+import { parseEuroCents } from "@/lib/money";
 
 const CATEGORY_NAMES = new Set<string>(CATEGORIES.map((c) => c.name));
 const MAX_TITLE = 80;
@@ -14,11 +14,9 @@ export async function addRecurringExpense(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim().slice(0, MAX_TITLE);
   const categoryRaw = String(formData.get("category") ?? "Other");
   const category = CATEGORY_NAMES.has(categoryRaw) ? categoryRaw : "Other";
-  // Rounded to whole cents, like one-off expenses: the generated shares are
-  // integer cents, so an unrounded amount would make paid != sum of shares.
-  const amount = euroToCents(String(formData.get("amount") ?? "")) / 100;
+  const amountCents = parseEuroCents(String(formData.get("amount") ?? ""));
 
-  if (!title || !Number.isFinite(amount) || amount <= 0 || amount > 100_000) {
+  if (!title || !Number.isFinite(amountCents) || amountCents <= 0 || amountCents > 100_000_00) {
     return;
   }
 
@@ -30,7 +28,7 @@ export async function addRecurringExpense(formData: FormData) {
   const paidById = exists ? paidByRaw : me.id;
 
   await prisma.recurringExpense.create({
-    data: { title, category, amount, paidById, addedById: me.id },
+    data: { title, category, amountCents, paidById, addedById: me.id },
   });
   revalidatePath("/expenses");
 }

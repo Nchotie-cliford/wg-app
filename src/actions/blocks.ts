@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireMember } from "@/lib/session";
+import { handOverCurrentWeek } from "@/lib/cleaning";
+import { notifyLater } from "@/lib/notify";
+import { currentWeekStart, weekEnd } from "@/lib/week";
 
 export async function addBlock(
   _prev: { error?: string; ok?: boolean },
@@ -23,6 +26,14 @@ export async function addBlock(
   await prisma.block.create({
     data: { memberId: me.id, startDate, endDate, reason },
   });
+
+  // Blocking out part of this chore week means not cleaning this week (the
+  // same rule the planner uses), so this week's unfinished jobs move now.
+  const weekStart = currentWeekStart();
+  if (startDate <= weekEnd(weekStart) && endDate >= weekStart) {
+    const { notices } = await handOverCurrentWeek(me.id);
+    notifyLater(notices);
+  }
   revalidatePath("/calendar");
   revalidatePath("/cleaning");
   revalidatePath("/");

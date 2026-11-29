@@ -1,16 +1,6 @@
-import { addWeeks } from "date-fns";
-import {
-  getWeekAssignments,
-  getPastWeeks,
-  getBlockedMemberIds,
-} from "@/lib/cleaning";
-import { getCleaningTasks, getMembers } from "@/lib/data";
-import {
-  weekLabel,
-  rotationIndex,
-  currentWeekStart,
-  rotationAssignee,
-} from "@/lib/week";
+import { getWeekAssignments, getPastWeeks, previewNextWeek } from "@/lib/cleaning";
+import { getMembers } from "@/lib/data";
+import { weekLabel } from "@/lib/week";
 import { requireMember } from "@/lib/session";
 import { Avatar } from "@/components/ui/Avatar";
 import { Card } from "@/components/ui/Card";
@@ -22,29 +12,26 @@ export default async function CleaningPage() {
   const { weekStart, assignments, blockedIds } = await getWeekAssignments();
   const doneCount = assignments.filter((a) => a.done).length;
 
-  const nextWeekStart = currentWeekStart(addWeeks(new Date(), 1));
-  const [tasks, members, pastWeeks, nextBlockedIds] = await Promise.all([
-    getCleaningTasks(),
+  const [members, pastWeeks, next] = await Promise.all([
     getMembers(),
     getPastWeeks(4),
-    getBlockedMemberIds(nextWeekStart),
+    previewNextWeek(weekStart),
   ]);
-  const nextRot = rotationIndex(nextWeekStart);
   const awayMembers = members.filter((m) => m.isAway);
   const blockedThisWeek = members.filter(
     (m) => !m.isAway && blockedIds.has(m.id)
   );
   const notCleaningThisWeek = [...awayMembers, ...blockedThisWeek];
-  const nextActive = members.filter(
-    (m) => !m.isAway && !nextBlockedIds.has(m.id)
-  );
-  const nextPool = nextActive.length > 0 ? nextActive : members;
 
   return (
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-3xl font-extrabold">Cleaning Plan 🧹</h1>
         <p className="font-semibold text-ink/60">{weekLabel(weekStart)}</p>
+        <p className="text-xs font-semibold text-ink/50">
+          Jobs are shared by workload (number of tasks), nobody gets the same job
+          twice in a row, and weeks away don&apos;t count against you.
+        </p>
       </div>
 
       {notCleaningThisWeek.length > 0 && (
@@ -52,7 +39,7 @@ export default async function CleaningPage() {
           <p className="text-sm font-bold">
             🌴 Not cleaning this week:{" "}
             {notCleaningThisWeek.map((m) => `${m.emoji} ${m.name}`).join(", ")}
-            , their tasks are covered by whoever&apos;s around.
+            , their jobs went to whoever had the least to do.
           </p>
         </Card>
       )}
@@ -92,10 +79,12 @@ export default async function CleaningPage() {
       </div>
 
       <Card className="p-4">
-        <h2 className="mb-3 font-display text-lg font-bold">Next week 🔮</h2>
+        <h2 className="font-display text-lg font-bold">Next week 🔮</h2>
+        <p className="mb-3 text-xs font-semibold text-ink/50">
+          If nothing changes before Thursday. Going away updates it.
+        </p>
         <div className="flex flex-col gap-2">
-          {tasks.map((task) => {
-            const member = rotationAssignee(nextPool, nextRot, task.order);
+          {next.rows.map(({ task, member }) => {
             return (
               <div
                 key={task.id}
@@ -112,7 +101,7 @@ export default async function CleaningPage() {
                 <Avatar
                   member={member}
                   size="sm"
-                  away={member.isAway || nextBlockedIds.has(member.id)}
+                  away={member.isAway || next.blockedIds.has(member.id)}
                 />
               </div>
             );
