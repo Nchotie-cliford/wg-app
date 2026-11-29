@@ -1,11 +1,11 @@
 import "server-only";
-import { euro } from "./balances";
+import { formatCents } from "./money";
 import type { NotificationInput } from "./notify";
 
 type ExpenseForNotice = {
   id: number;
   title: string;
-  amount: number;
+  amountCents: number;
   paidById: number;
   shares: { memberId: number; cents: number }[];
 };
@@ -27,25 +27,68 @@ export function expenseNotices(
       title: opts.recurring
         ? `🔁 ${expense.title} was added`
         : `🧾 New expense: ${expense.title}`,
-      body: `${payerName} paid ${euro(expense.amount)} · your share ${euro(s.cents / 100)}`,
+      body: `${payerName} paid ${formatCents(expense.amountCents)} · your share ${formatCents(s.cents)}`,
       url: "/expenses",
       dedupeKey: `expense:${expense.id}`,
     }));
 }
 
-/** "Someone paid you" notice for the payment's recipient. */
-export function paymentNotice(payment: {
+/** An expense someone else entered was changed: tell everyone involved. */
+export function expenseEditedNotices(
+  expense: ExpenseForNotice,
+  editorId: number,
+  editorName: string,
+  memberIds: number[]
+): NotificationInput[] {
+  const share = new Map(expense.shares.map((s) => [s.memberId, s.cents]));
+  const stamp = Date.now();
+  return memberIds
+    .filter((id) => id !== editorId)
+    .map((memberId) => ({
+      memberId,
+      category: "money" as const,
+      title: `✏️ ${expense.title} was changed`,
+      body: `${editorName} edited it: now ${formatCents(expense.amountCents)}, your share ${formatCents(share.get(memberId) ?? 0)}.`,
+      url: "/expenses",
+      dedupeKey: `expense-edit:${expense.id}:${stamp}`,
+    }));
+}
+
+/** The receiver is asked to confirm the money actually arrived. */
+export function paymentPendingNotice(payment: {
   id: number;
   toId: number;
-  amount: number;
+  amountCents: number;
   fromName: string;
 }): NotificationInput {
   return {
     memberId: payment.toId,
     category: "money",
-    title: `💸 ${payment.fromName} paid you ${euro(payment.amount)}`,
-    body: "Marked as paid in Balances. Check it arrived!",
+    title: `💸 ${payment.fromName} says they paid you ${formatCents(payment.amountCents)}`,
+    body: "Did it arrive? Confirm it in Balances so it counts.",
     url: "/balances",
     dedupeKey: `payment:${payment.id}`,
+  };
+}
+
+/** The payer hears back once the receiver confirms or rejects. */
+export function paymentAnsweredNotice(payment: {
+  id: number;
+  fromId: number;
+  amountCents: number;
+  toName: string;
+  confirmed: boolean;
+}): NotificationInput {
+  return {
+    memberId: payment.fromId,
+    category: "money",
+    title: payment.confirmed
+      ? `✅ ${payment.toName} confirmed your ${formatCents(payment.amountCents)}`
+      : `❓ ${payment.toName} didn't get your ${formatCents(payment.amountCents)}`,
+    body: payment.confirmed
+      ? "It now counts in Balances."
+      : "They marked it as not received, so it was removed. Have a quick chat?",
+    url: "/balances",
+    dedupeKey: `payment-answer:${payment.id}`,
   };
 }

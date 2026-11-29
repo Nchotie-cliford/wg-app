@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
-import { addExpense } from "@/actions/expenses";
+import { addExpense, updateExpense } from "@/actions/expenses";
 import { CATEGORIES } from "@/lib/categories";
-import { euro } from "@/lib/balances";
+import { parseEuroCents, formatCents, centsToInput, splitEvenCents } from "@/lib/money";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
+import { AmountPreview } from "@/components/ui/AmountPreview";
 
 type MemberOption = {
   id: number;
@@ -15,41 +17,83 @@ type MemberOption = {
   isAway: boolean;
 };
 
-function parseEuro(input: string) {
-  const n = Number(input.replace(",", "."));
-  return Number.isFinite(n) ? n : 0;
+/** An existing expense, when the form is used to edit one. */
+export type ExpenseInitial = {
+  id: number;
+  title: string;
+  category: string;
+  amountCents: number;
+  paidById: number;
+  dateKey: string; // "YYYY-MM-DD" in Berlin
+  shares: Record<number, number>;
+};
+
+type FormState = { error?: string; ok?: boolean };
+
+const cents = (s: string) => {
+  const c = parseEuroCents(s);
+  return Number.isFinite(c) ? c : 0;
+};
+
+/** Was this split the plain even split? Then edit it as one. */
+function isEvenSplit(initial: ExpenseInitial) {
+  const ids = Object.keys(initial.shares).map(Number);
+  const even = splitEvenCents(initial.amountCents, ids, initial.paidById);
+  return ids.every((id) => even[id] === initial.shares[id]);
 }
 
 export function AddExpenseForm({
   members,
   meId,
+  today,
+  minDate,
+  initial,
 }: {
   members: MemberOption[];
   meId: number;
+  today: string;
+  minDate: string;
+  initial?: ExpenseInitial;
 }) {
-  const [title, setTitle] = useState("");
-  const [amount, setAmount] = useState("");
+  const editing = !!initial;
+  const startCustom = initial ? !isEvenSplit(initial) : false;
+  const defaultSplit = () => members.filter((m) => !m.isAway).map((m) => m.id);
+
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [amount, setAmount] = useState(initial ? centsToInput(initial.amountCents) : "");
+  const [date, setDate] = useState(initial?.dateKey ?? today);
+  const [paidById, setPaidById] = useState(initial?.paidById ?? meId);
   const [splitWith, setSplitWith] = useState<number[]>(() =>
-    members.filter((m) => !m.isAway).map((m) => m.id)
+    initial ? Object.keys(initial.shares).map(Number) : defaultSplit()
   );
-  const [customMode, setCustomMode] = useState(false);
-  const [shares, setShares] = useState<Record<number, string>>({});
+  const [customMode, setCustomMode] = useState(startCustom);
+  const [shares, setShares] = useState<Record<number, string>>(() =>
+    initial && startCustom
+      ? Object.fromEntries(
+          Object.entries(initial.shares).map(([id, c]) => [id, centsToInput(c)])
+        )
+      : {}
+  );
 
   const reset = () => {
     setTitle("");
     setAmount("");
-    setSplitWith(members.filter((m) => !m.isAway).map((m) => m.id));
+    setDate(today);
+    setPaidById(meId);
+    setSplitWith(defaultSplit());
     setCustomMode(false);
     setShares({});
   };
 
   const [state, formAction, pending] = useActionState(
-    async (prev: { error?: string; ok?: boolean }, formData: FormData) => {
-      const result = await addExpense(prev, formData);
-      if (result.ok) reset();
-      return result;
-    },
-    {}
+    editing
+      ? updateExpense
+      : async (prev: FormState, formData: FormData) => {
+          const result = await addExpense(prev, formData);
+          if (result.ok) reset();
+          return result;
+        },
+    {} as FormState
   );
 
   const toggleMember = (id: number) => {
@@ -64,67 +108,65 @@ export function AddExpenseForm({
   };
 
   const enableCustom = () => {
-    const totalCents = Math.round(parseEuro(amount) * 100);
-    const n = splitWith.length || 1;
-    const base = Math.floor(totalCents / n);
-    const remainder = totalCents - base * n;
-    const seeded: Record<number, string> = {};
-    splitWith.forEach((id, i) => {
-      const cents = base + (i === 0 ? remainder : 0);
-      seeded[id] = (cents / 100).toFixed(2);
-    });
-    setShares(seeded);
+    const even = splitEvenCents(cents(amount), splitWith, paidById);
+    setShares(
+      Object.fromEntries(splitWith.map((id) => [id, centsToInput(even[id] ?? 0)]))
+    );
     setCustomMode(true);
   };
 
-  const enteredTotal = Object.values(shares).reduce(
-    (sum, v) => sum + parseEuro(v),
-    0
-  );
-  const targetTotal = parseEuro(amount);
-  const totalsMatch = Math.abs(enteredTotal - targetTotal) < 0.005;
+  const enteredCents = splitWith.reduce((sum, id) => sum + cents(shares[id] ?? ""), 0);
+  const targetCents = cents(amount);
+  const leftCents = targetCents - enteredCents;
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="mode" value={customMode ? "custom" : "equal"} />
+      {initial && <input type="hidden" name="id" value={initial.id} />}
       <Input
         name="title"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         placeholder="What did you buy?"
+        maxLength={80}
         required
       />
       <div className="flex gap-3">
-        <Select name="category" defaultValue="Groceries">
+        <Select name="category" defaultValue={initial?.category ?? "Groceries"}>
           {CATEGORIES.map((c) => (
             <option key={c.name} value={c.name}>
               {c.emoji} {c.name}
             </option>
           ))}
         </Select>
-        <Input
-          name="amount"
-          type="text"
-          inputMode="decimal"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="0,00 €"
-          className="max-w-28 text-right"
-          required
-        />
+        <div className="flex max-w-32 flex-col items-end gap-0.5">
+          <Input
+            name="amount"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="0,00 €"
+            className="text-right"
+            aria-label="Amount"
+            required
+          />
+          <AmountPreview value={amount} />
+        </div>
       </div>
-      <div className="flex items-center gap-3">
-        <Select name="paidById" defaultValue={meId} className="flex-1">
-          {members.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.emoji} Paid by {m.name}
-            </option>
-          ))}
-        </Select>
-        <Button type="submit" variant="coral" disabled={pending}>
-          {pending ? "..." : "Add!"}
-        </Button>
-      </div>
+      <Select
+        name="paidById"
+        value={paidById}
+        onChange={(e) => setPaidById(Number(e.target.value))}
+        aria-label="Paid by"
+      >
+        {members.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.emoji} Paid by {m.name}
+          </option>
+        ))}
+      </Select>
 
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between">
@@ -182,7 +224,8 @@ export function AddExpenseForm({
         ) : (
           <div className="flex flex-col gap-2 rounded-blob border-2 border-ink bg-cream p-3">
             {splitWith.map((id) => {
-              const m = members.find((x) => x.id === id)!;
+              const m = members.find((x) => x.id === id);
+              if (!m) return null;
               return (
                 <div key={id} className="flex items-center gap-2">
                   <button
@@ -198,11 +241,13 @@ export function AddExpenseForm({
                     name={`share_${id}`}
                     type="text"
                     inputMode="decimal"
+                    autoComplete="off"
                     value={shares[id] ?? ""}
                     onChange={(e) =>
                       setShares((prev) => ({ ...prev, [id]: e.target.value }))
                     }
                     className="max-w-24 text-right"
+                    aria-label={`${m.name}'s share`}
                   />
                 </div>
               );
@@ -225,17 +270,40 @@ export function AddExpenseForm({
             )}
             <p
               className={`text-xs font-bold ${
-                totalsMatch ? "text-mint-dark" : "text-coral"
+                leftCents === 0 ? "text-mint-dark" : "text-coral"
               }`}
             >
-              Total: {euro(enteredTotal)} / {euro(targetTotal)}
+              {formatCents(enteredCents)} of {formatCents(targetCents)}
+              {leftCents > 0 && ` · ${formatCents(leftCents)} still to assign`}
+              {leftCents < 0 && ` · ${formatCents(-leftCents)} too much`}
             </p>
           </div>
         )}
       </div>
 
+      <div className="flex items-center gap-3">
+        <Input
+          name="date"
+          type="date"
+          value={date}
+          min={minDate}
+          max={today}
+          onChange={(e) => setDate(e.target.value)}
+          className="flex-1"
+          aria-label="Date"
+        />
+        {editing && (
+          <Link href="/expenses" className="font-display text-sm font-bold text-ink/60 underline">
+            Cancel
+          </Link>
+        )}
+        <Button type="submit" variant="coral" disabled={pending}>
+          {pending ? "..." : editing ? "Save changes" : "Add!"}
+        </Button>
+      </div>
+
       {state.error && (
-        <p className="animate-wiggle text-center font-bold text-coral">
+        <p className="animate-wiggle text-center font-bold text-coral" role="alert">
           {state.error}
         </p>
       )}
