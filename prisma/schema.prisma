@@ -33,8 +33,13 @@ model Member {
   // flatmate sees the request in Settings and approves it. Cleared on approve,
   // dismiss, or a successful login (they remembered it after all).
   pinResetRequestedAt DateTime?
+  // Audit trail for the last flatmate-approved reset, shown to the whole flat
+  // in Settings. A reset hands the approver a working temp PIN, so it must
+  // never be silent. Plain id (no relation): purely informational.
+  pinResetById        Int?
+  pinResetAt          DateTime?
 
-  cleaningWeeks    CleaningWeek[]
+  cleaningWeeks   CleaningWeek[]
   expenses         Expense[]
   shoppingItems    ShoppingItem[]
   events           Event[]
@@ -168,6 +173,11 @@ model RecurringExpense {
   addedById Int
   active    Boolean   @default(true)
   createdAt DateTime  @default(now())
+  // "YYYY-MM" (Europe/Berlin) of the last month this bill was generated for.
+  // Claimed atomically before generating, so a month is generated at most once
+  // even if the cron fires twice, and deleting the generated expense does not
+  // make the next daily run recreate it.
+  lastGeneratedPeriod String?
   expenses  Expense[]
 
   @@index([active])

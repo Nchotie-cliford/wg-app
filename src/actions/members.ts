@@ -99,26 +99,41 @@ export async function resetFlatmatePin(
 
   const target = await prisma.member.findUnique({
     where: { id: memberId },
-    select: { id: true, name: true, sessionVersion: true },
+    select: { id: true, name: true },
   });
   if (!target) return { error: "That flatmate no longer exists" };
 
   const tempPin = generateTempPin();
-  await prisma.member.update({
-    where: { id: target.id },
+  const now = new Date();
+  // Only a pending "I can't get in" request can be approved. The temp PIN is
+  // shown to the approver, who could log in with it and pick a PIN of their
+  // own, so an unprompted reset would be a one-click account takeover. The
+  // `pinResetRequestedAt: { not: null }` condition also makes two flatmates
+  // approving the same request at once resolve to a single reset.
+  const updated = await prisma.member.updateMany({
+    where: { id: target.id, pinResetRequestedAt: { not: null } },
     data: {
       pin: await hashPin(tempPin),
       mustChangePin: true,
       // Sign out every device holding the old session, and clear any lockout so
       // they are not locked out of the temp PIN by their own failed guesses.
-      sessionVersion: target.sessionVersion + 1,
+      sessionVersion: { increment: 1 },
       failedPinAttempts: 0,
       pinLockedUntil: null,
       // Approving a request also closes it.
       pinResetRequestedAt: null,
+      // Visible to the whole flat in Settings, so a reset is never silent.
+      pinResetById: me.id,
+      pinResetAt: now,
     },
   });
+  if (updated.count === 0) {
+    return {
+      error: `${target.name} hasn't asked for a reset — they can tap "Forgot your PIN?" on the login screen 🔑`,
+    };
+  }
 
+  revalidatePath("/settings");
   return { tempPin, name: target.name };
 }
 

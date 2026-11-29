@@ -54,6 +54,27 @@ export const getPendingPinResets = cache(
   }
 );
 
+/**
+ * Flatmate-approved PIN resets from the last 30 days, newest first — shown to
+ * everyone in Settings so a reset can never happen unnoticed. Not cached, for
+ * the same reason as {@link getPendingPinResets}.
+ */
+export const getRecentPinResets = cache(
+  async (): Promise<{ memberId: number; byId: number; at: Date }[]> => {
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const rows = await prisma.member.findMany({
+      where: { pinResetAt: { gte: since }, pinResetById: { not: null } },
+      orderBy: { pinResetAt: "desc" },
+      select: { id: true, pinResetById: true, pinResetAt: true },
+    });
+    return rows.map((r) => ({
+      memberId: r.id,
+      byId: r.pinResetById as number,
+      at: r.pinResetAt as Date,
+    }));
+  }
+);
+
 export type CleaningTaskWithSubtasks = {
   id: number;
   name: string;

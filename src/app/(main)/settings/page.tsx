@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireMember } from "@/lib/session";
-import { getMembers, getPendingPinResets } from "@/lib/data";
+import { getMembers, getPendingPinResets, getRecentPinResets } from "@/lib/data";
 import { logout } from "@/actions/auth";
 import { toggleAway } from "@/actions/members";
 import { Card } from "@/components/ui/Card";
@@ -12,13 +12,20 @@ import { FlatmatePinReset } from "./FlatmatePinReset";
 
 export default async function SettingsPage() {
   const me = await requireMember();
-  const [allMembers, pendingResets] = await Promise.all([
+  const [allMembers, pendingResets, recentResetRows] = await Promise.all([
     getMembers(),
     getPendingPinResets(),
+    getRecentPinResets(),
   ]);
   const others = allMembers.filter((m) => m.id !== me.id);
   // Your own request is not yours to approve — you're already in.
   const pending = pendingResets.filter((r) => r.id !== me.id);
+  const nameOf = new Map(allMembers.map((m) => [m.id, m.name]));
+  const recentResets = recentResetRows.map((r) => ({
+    member: nameOf.get(r.memberId) ?? "Someone",
+    by: r.byId === me.id ? "you" : (nameOf.get(r.byId) ?? "a former flatmate"),
+    at: r.at,
+  }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -40,7 +47,7 @@ export default async function SettingsPage() {
         <PinForm />
       </Card>
 
-      <FlatmatePinReset others={others} pending={pending} />
+      <FlatmatePinReset others={others} pending={pending} recent={recentResets} />
 
       <Card className="flex items-center gap-3 p-4">
         <span className="flex-1">
