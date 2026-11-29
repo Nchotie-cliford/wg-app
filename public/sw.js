@@ -144,6 +144,9 @@ self.addEventListener("push", (event) => {
       // Android status-bar icon: must be a white silhouette on transparent.
       badge: "/badge-96.png",
       tag: data.tag,
+      // Chat pushes share one tag so they stack; renotify still buzzes for
+      // each new message instead of silently replacing the old one.
+      renotify: data.tag === "wg-chat",
       data: { url: data.url || "/" },
     })
   );

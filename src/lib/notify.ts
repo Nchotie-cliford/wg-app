@@ -144,6 +144,49 @@ export function notifyLater(items: NotificationInput[]) {
   });
 }
 
+/**
+ * Pushes a new chat message to every other flatmate who wants chat pushes and
+ * is not looking at the chat right now. Chat never goes to the inbox (the
+ * chat itself is the record); all pushes share one tag so a busy evening
+ * stacks into a single notification instead of dozens.
+ */
+export async function pushChatMessage(message: {
+  id: number;
+  authorId: number;
+  authorName: string;
+  body: string;
+}, activeWithinMs: number): Promise<number> {
+  if (!pushConfigured()) return 0;
+  const activeSince = new Date(Date.now() - activeWithinMs);
+  const members = await prisma.member.findMany({
+    where: {
+      id: { not: message.authorId },
+      pushChat: true,
+      // Not currently looking at the chat (never opened counts as away).
+      OR: [{ chatSeenAt: null }, { chatSeenAt: { lt: activeSince } }],
+      // Already read past this message (e.g. on another device): nothing new.
+      chatLastReadId: { lt: message.id },
+    },
+    select: {
+      pushSubscriptions: { select: { id: true, endpoint: true, p256dh: true, auth: true } },
+    },
+  });
+  const text = message.body.length > 140 ? `${message.body.slice(0, 139)}…` : message.body;
+  await Promise.all(
+    members
+      .filter((m) => m.pushSubscriptions.length > 0)
+      .map((m) =>
+        pushToDevices(m.pushSubscriptions, {
+          title: `💬 ${message.authorName}`,
+          body: text,
+          url: "/chat",
+          tag: "wg-chat",
+        })
+      )
+  );
+  return members.length;
+}
+
 /** Sends a push straight to one member's devices, bypassing the inbox. */
 export async function sendTestPush(memberId: number): Promise<number> {
   if (!pushConfigured()) return 0;
