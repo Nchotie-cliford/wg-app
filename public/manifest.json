@@ -13,14 +13,60 @@
   "categories": ["lifestyle", "productivity", "utilities"],
   "background_color": "#FFF8EC",
   "theme_color": "#FF6B6B",
+  "prefer_related_applications": false,
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
     {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
+      "name": "Cleaning plan",
+      "short_name": "Cleaning",
+      "url": "/cleaning",
+      "icons": [{ "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Add an expense",
+      "short_name": "Costs",
+      "url": "/expenses",
+      "icons": [{ "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Shopping list",
+      "short_name": "Shopping",
+      "url": "/shopping",
+      "icons": [{ "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Balances",
+      "short_name": "Balances",
+      "url": "/balances",
+      "icons": [{ "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/home-narrow.png",
+      "sizes": "390x844",
       "type": "image/png",
-      "purpose": "maskable"
+      "form_factor": "narrow",
+      "label": "Your flat at a glance: this week's chores, balances and shopping"
+    },
+    {
+      "src": "/screenshots/cleaning-narrow.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Weekly cleaning rotation with checklists"
+    },
+    {
+      "src": "/screenshots/home-wide.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "WG App on a laptop"
     }
   ]
 }

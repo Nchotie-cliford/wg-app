@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/Card";
 import type { PickableMember } from "@/lib/characters";
 
 export type PendingReset = PickableMember & { requestedAt: Date };
+export type RecentReset = { member: string; by: string; at: Date };
 
 function timeAgo(when: Date): string {
   const mins = Math.max(0, Math.round((Date.now() - when.getTime()) / 60000));
@@ -21,9 +22,11 @@ function timeAgo(when: Date): string {
 export function FlatmatePinReset({
   others,
   pending: requests,
+  recent,
 }: {
   others: PickableMember[];
   pending: PendingReset[];
+  recent: RecentReset[];
 }) {
   // Which flatmate is awaiting confirmation. The reset is destructive (it signs
   // them out everywhere), so it never fires straight off the first tap.
@@ -67,8 +70,9 @@ export function FlatmatePinReset({
           Flatmate forgot their PIN? 🤔
         </h2>
         <p className="text-sm font-semibold text-ink/60">
-          Nobody can look up a forgotten PIN — not even the app. Reset it and
-          they get a one-time temp PIN to log in with.
+          Nobody can look up a forgotten PIN — not even the app. They tap
+          &ldquo;Forgot your PIN?&rdquo; on the login screen, the request shows
+          up here, and approving it gives them a one-time temp PIN.
         </p>
       </div>
 
@@ -114,7 +118,13 @@ export function FlatmatePinReset({
         </div>
       )}
 
-      {confirming ? (
+      {requests.length === 0 && !confirming && (
+        <p className="text-sm font-semibold text-ink/50">
+          No reset requests right now ✨
+        </p>
+      )}
+
+      {confirming && (
         <form action={formAction} className="flex w-full flex-col gap-3">
           <input type="hidden" name="memberId" value={confirming.id} />
           <p className="font-semibold">
@@ -134,24 +144,20 @@ export function FlatmatePinReset({
             </Button>
           </div>
         </form>
-      ) : (
-        <div className="flex w-full flex-wrap gap-2">
-          {others.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setConfirming(m)}
-              className="flex items-center gap-2 rounded-full border-2 border-ink bg-white py-1.5 pl-1.5 pr-4 font-display text-sm font-bold shadow-sticker-sm transition-all hover:-translate-y-0.5 active:scale-95 active:shadow-none"
-            >
-              <span
-                className="flex size-8 items-center justify-center rounded-full border-2 border-ink text-base"
-                style={{ backgroundColor: m.colorHex }}
-              >
-                {m.emoji}
-              </span>
-              Reset {m.name}
-            </button>
-          ))}
+      )}
+
+      {recent.length > 0 && (
+        <div className="w-full border-t-2 border-dashed border-ink/20 pt-3">
+          <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-ink/50">
+            Recent resets 🔍
+          </h3>
+          <ul className="flex flex-col gap-1 text-sm font-semibold text-ink/70">
+            {recent.map((r, i) => (
+              <li key={i}>
+                {r.member}&apos;s PIN was reset by {r.by} · {timeAgo(r.at)}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

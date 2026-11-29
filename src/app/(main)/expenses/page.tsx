@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { requireMember, SAFE_MEMBER_SELECT } from "@/lib/session";
 import { getMembers } from "@/lib/data";
-import { euro } from "@/lib/balances";
+import { formatCents, splitEvenCents } from "@/lib/money";
+import { expenseDateBounds, formatBerlinShortDay } from "@/lib/expenseDate";
 import { categoryEmoji } from "@/lib/categories";
 import { deleteExpense } from "@/actions/expenses";
 import { Card } from "@/components/ui/Card";
@@ -25,9 +25,10 @@ export default async function ExpensesPage() {
         id: true,
         title: true,
         category: true,
-        amount: true,
+        amountCents: true,
         date: true,
         paidById: true,
+        createdById: true,
         recurringId: true,
         paidBy: { select: SAFE_MEMBER_SELECT },
         shares: {
@@ -38,7 +39,7 @@ export default async function ExpensesPage() {
           },
         },
       },
-      orderBy: { date: "desc" },
+      orderBy: [{ date: "desc" }, { id: "desc" }],
       take: 50,
     }),
     prisma.recurringExpense.findMany({
@@ -47,13 +48,15 @@ export default async function ExpensesPage() {
         id: true,
         title: true,
         category: true,
-        amount: true,
+        amountCents: true,
         addedById: true,
         paidBy: { select: { name: true, emoji: true } },
       },
       orderBy: { createdAt: "asc" },
     }),
   ]);
+
+  const { min, max } = expenseDateBounds();
 
   return (
     <div className="flex flex-col gap-6">
@@ -78,7 +81,7 @@ export default async function ExpensesPage() {
         <h2 className="mb-3 font-display text-lg font-bold">
           Add something you bought
         </h2>
-        <AddExpenseForm members={members} meId={me.id} />
+        <AddExpenseForm members={members} meId={me.id} today={max} minDate={min} />
       </Card>
 
       <div className="flex flex-col gap-3">
@@ -86,14 +89,15 @@ export default async function ExpensesPage() {
           <EmptyState emoji="🤑" message="No expenses yet, lucky you!" />
         )}
         {expenses.map((e) => {
-          const centsList = e.shares.map((s) => s.cents);
-          // even split-cents put any rounding remainder on one person, so
-          // "equal" tolerates up to (n-1) cents of spread, not exact equality
-          const spread = Math.max(...centsList) - Math.min(...centsList);
-          const isEqual = spread <= Math.max(1, centsList.length - 1);
-          const typicalCents = Math.round(
-            centsList.reduce((s, c) => s + c, 0) / centsList.length
+          // "Equal" means exactly what the even split would have produced.
+          const even = splitEvenCents(
+            e.amountCents,
+            e.shares.map((s) => s.memberId),
+            e.paidById
           );
+          const isEqual = e.shares.every((s) => even[s.memberId] === s.cents);
+          const typicalCents = Math.floor(e.amountCents / Math.max(1, e.shares.length));
+          const mine = e.paidById === me.id || e.createdById === me.id;
           return (
             <Card
               key={e.id}
@@ -107,10 +111,10 @@ export default async function ExpensesPage() {
                     {e.recurringId && <span className="ml-1 text-xs">🔁</span>}
                   </span>
                   <span className="text-xs font-semibold text-ink/60">
-                    {e.paidBy.name} · {format(e.date, "d MMM")} ·{" "}
+                    {e.paidBy.name} · {formatBerlinShortDay(e.date)} ·{" "}
                     {isEqual ? (
                       <>
-                        ~{euro(typicalCents / 100)} each · split{" "}
+                        {formatCents(typicalCents)} each · split{" "}
                         {e.shares.length} way{e.shares.length === 1 ? "" : "s"}
                       </>
                     ) : (
@@ -119,23 +123,32 @@ export default async function ExpensesPage() {
                   </span>
                 </span>
                 <span className="font-display text-lg font-bold">
-                  {euro(e.amount)}
+                  {formatCents(e.amountCents)}
                 </span>
                 <Avatar member={e.paidBy} size="sm" />
-                {e.paidById === me.id && (
-                  <ConfirmDeleteButton
-                    action={deleteExpense}
-                    hiddenName="id"
-                    hiddenValue={e.id}
-                    confirmMessage={`Delete "${e.title}" (${euro(e.amount)})?`}
-                  />
+                {mine && (
+                  <>
+                    <Link
+                      href={`/expenses/${e.id}/edit`}
+                      className="rounded-full px-1 text-ink/40 transition-colors hover:text-sky"
+                      aria-label={`Edit ${e.title}`}
+                    >
+                      ✏️
+                    </Link>
+                    <ConfirmDeleteButton
+                      action={deleteExpense}
+                      hiddenName="id"
+                      hiddenValue={e.id}
+                      confirmMessage={`Delete "${e.title}" (${formatCents(e.amountCents)})? Everyone in it gets a heads-up.`}
+                    />
+                  </>
                 )}
               </div>
               {!isEqual && (
                 <div className="flex flex-wrap gap-2 pl-11 text-xs font-semibold text-ink/60">
                   {e.shares.map((s) => (
                     <span key={s.memberId}>
-                      {s.member.emoji} {s.member.name}: {euro(s.cents / 100)}
+                      {s.member.emoji} {s.member.name}: {formatCents(s.cents)}
                     </span>
                   ))}
                 </div>

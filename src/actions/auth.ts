@@ -49,19 +49,27 @@ export async function pickMember(
     return { error: `Too many tries. Locked for ${mins} more minute${mins === 1 ? "" : "s"} ⏳` };
   }
 
+  // Reserve this attempt *before* checking the PIN, as a compare-and-swap on the
+  // counter: the write only lands if nobody else bumped it since we read it.
+  // Without this, N parallel requests all read the same count, all pass the
+  // lock check above, and the lockout never trips — so a 4-digit PIN could be
+  // brute-forced in a few batches. The lock that would follow a failure is set
+  // now too, so it is already in place for any request racing this one.
+  const attempts = member.failedPinAttempts + 1;
+  const lock = lockMinutes(attempts);
+  const reserved = await prisma.member.updateMany({
+    where: { id: member.id, failedPinAttempts: member.failedPinAttempts },
+    data: {
+      failedPinAttempts: attempts,
+      pinLockedUntil: lock > 0 ? new Date(now.getTime() + lock * 60000) : null,
+    },
+  });
+  // Lost the race to a concurrent attempt: refuse without checking the PIN.
+  if (reserved.count === 0) return genericFail;
+
   const { ok, needsUpgrade } = await verifyPin(pin, member.pin);
 
   if (!ok) {
-    const attempts = member.failedPinAttempts + 1;
-    const lock = lockMinutes(attempts);
-    await prisma.member.update({
-      where: { id: member.id },
-      data: {
-        failedPinAttempts: attempts,
-        pinLockedUntil:
-          lock > 0 ? new Date(now.getTime() + lock * 60000) : null,
-      },
-    });
     return lock > 0
       ? { error: `Too many tries. Locked for ${lock} minute${lock === 1 ? "" : "s"} ⏳` }
       : genericFail;

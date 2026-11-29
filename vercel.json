@@ -4,6 +4,14 @@
     {
       "path": "/api/cron/recurring",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/morning",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/evening",
+      "schedule": "0 17 * * *"
     }
   ]
 }

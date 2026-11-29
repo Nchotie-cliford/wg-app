@@ -29,7 +29,10 @@ export default function proxy(request: NextRequest) {
 
 export const config = {
   // Skip API routes (they authorize themselves), Next internals, and static assets.
+  // `sw.js` and `/offline` must also load without a session: the service worker
+  // is registered from the login screen too (a redirected script makes
+  // registration fail), and it precaches `/offline` at install time.
   matcher: [
-    "/((?!api|_next|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|ico|webmanifest|json|txt)).*)",
+    "/((?!api|_next|favicon.ico|sw\\.js|offline|screenshots/|.*\\.(?:svg|png|jpg|jpeg|gif|ico|webmanifest|json|txt)).*)",
   ],
 };

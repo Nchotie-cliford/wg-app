@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { euro } from "@/lib/balances";
+import { formatCents } from "@/lib/money";
 import { CATEGORIES, categoryColor } from "@/lib/categories";
 import { computeStreaks } from "@/lib/cleaning";
 import { requireMember } from "@/lib/session";
@@ -58,7 +58,7 @@ export default async function StatsPage() {
                   <span>
                     {c.emoji} {c.name}
                   </span>
-                  <span>{euro(c.total)}</span>
+                  <span>{formatCents(c.total)}</span>
                 </div>
                 <div className="h-4 overflow-hidden rounded-full border-2 border-ink bg-cream">
                   <div

@@ -51,16 +51,6 @@ export function weekEnd(weekStart: Date) {
   return new Date(weekStart.getTime() + 6 * DAY_MS);
 }
 
-/**
- * Who does task `taskOrder` in rotation week `rot`. Shared by the live week and
- * the next-week preview so the two can never disagree. Wraps negative indexes
- * too (JS `%` keeps the sign), which a pre-launch date would otherwise produce.
- */
-export function rotationAssignee<T>(pool: T[], rot: number, taskOrder: number): T {
-  const n = pool.length;
-  return pool[(((rot + taskOrder) % n) + n) % n];
-}
-
 export function weekLabel(weekStart: Date) {
   const week = rotationIndex(weekStart) + 1;
   return `Week ${week} · ${shortDate.format(weekStart)} – ${shortDate.format(weekEnd(weekStart))}`;

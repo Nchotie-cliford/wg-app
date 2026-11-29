@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireMember } from "@/lib/session";
-import { getMembers, getPendingPinResets } from "@/lib/data";
+import { getMembers, getPendingPinResets, getRecentPinResets } from "@/lib/data";
 import { logout } from "@/actions/auth";
 import { toggleAway } from "@/actions/members";
 import { Card } from "@/components/ui/Card";
@@ -9,16 +9,30 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { MemberEditor } from "./MemberEditor";
 import { PinForm } from "./PinForm";
 import { FlatmatePinReset } from "./FlatmatePinReset";
+import { NotificationSettings } from "./NotificationSettings";
+import { prisma } from "@/lib/prisma";
+import { vapidPublicKey } from "@/lib/notify";
 
 export default async function SettingsPage() {
   const me = await requireMember();
-  const [allMembers, pendingResets] = await Promise.all([
+  const [allMembers, pendingResets, recentResetRows, prefs] = await Promise.all([
     getMembers(),
     getPendingPinResets(),
+    getRecentPinResets(),
+    prisma.member.findUniqueOrThrow({
+      where: { id: me.id },
+      select: { pushCleaning: true, pushMoney: true },
+    }),
   ]);
   const others = allMembers.filter((m) => m.id !== me.id);
   // Your own request is not yours to approve — you're already in.
   const pending = pendingResets.filter((r) => r.id !== me.id);
+  const nameOf = new Map(allMembers.map((m) => [m.id, m.name]));
+  const recentResets = recentResetRows.map((r) => ({
+    member: nameOf.get(r.memberId) ?? "Someone",
+    by: r.byId === me.id ? "you" : (nameOf.get(r.byId) ?? "a former flatmate"),
+    at: r.at,
+  }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -33,6 +47,12 @@ export default async function SettingsPage() {
 
       <InstallPrompt />
 
+      <NotificationSettings
+        vapidPublicKey={vapidPublicKey()}
+        pushCleaning={prefs.pushCleaning}
+        pushMoney={prefs.pushMoney}
+      />
+
       <Card className="flex flex-col items-start gap-3 p-4">
         <h2 className="font-display text-lg font-bold">
           Your personal PIN 🤫 ({me.name})
@@ -40,7 +60,7 @@ export default async function SettingsPage() {
         <PinForm />
       </Card>
 
-      <FlatmatePinReset others={others} pending={pending} />
+      <FlatmatePinReset others={others} pending={pending} recent={recentResets} />
 
       <Card className="flex items-center gap-3 p-4">
         <span className="flex-1">
