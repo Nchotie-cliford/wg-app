@@ -1,7 +1,8 @@
 # WG App
 
-Cleaning rota, shared costs, shopping, calendar and house rules for a shared
-flat. Next.js 16 (App Router, Turbopack) + Prisma/PostgreSQL + Tailwind.
+Cleaning rota, shared costs, shopping, calendar, house rules and a group chat
+for a shared flat. Next.js 16 (App Router, Turbopack) + Prisma/PostgreSQL +
+Tailwind.
 
 ## Local development
 

@@ -21,7 +21,7 @@ export default async function SettingsPage() {
     getRecentPinResets(),
     prisma.member.findUniqueOrThrow({
       where: { id: me.id },
-      select: { pushCleaning: true, pushMoney: true },
+      select: { pushCleaning: true, pushMoney: true, pushChat: true },
     }),
   ]);
   const others = allMembers.filter((m) => m.id !== me.id);
@@ -51,6 +51,7 @@ export default async function SettingsPage() {
         vapidPublicKey={vapidPublicKey()}
         pushCleaning={prefs.pushCleaning}
         pushMoney={prefs.pushMoney}
+        pushChat={prefs.pushChat}
       />
 
       <Card className="flex flex-col items-start gap-3 p-4">
