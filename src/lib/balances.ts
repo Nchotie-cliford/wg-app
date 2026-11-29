@@ -1,112 +1,114 @@
-import type { Payment } from "@prisma/client";
 import type { SafeMember } from "./members";
 
-export type ExpenseWithShares = {
-  id: number;
-  amount: number;
-  paidById: number;
-  date: Date;
-  shares: { memberId: number; cents: number }[];
-};
+/**
+ * Balances and settle-up, entirely in integer cents, so a flat that is all
+ * square really shows 0,00 € and suggested payments are exact.
+ *
+ * net = paid - owed + paymentsSent - paymentsReceived (confirmed payments only)
+ * Positive: the flat owes you. Negative: you owe.
+ */
 
-export type Balance = { member: SafeMember; paid: number; net: number };
-export type Settlement = { from: SafeMember; to: SafeMember; amount: number };
+export type Balance = { member: SafeMember; paidCents: number; netCents: number };
+export type Settlement = { from: SafeMember; to: SafeMember; amountCents: number };
 
-export function computeBalances(
-  members: SafeMember[],
-  expenses: ExpenseWithShares[],
-  payments: Payment[] = []
-) {
-  const total = expenses.reduce((sum, e) => sum + e.amount, 0);
-  const balances: Balance[] = members.map((member) => {
-    const paid = expenses
-      .filter((e) => e.paidById === member.id)
-      .reduce((sum, e) => sum + e.amount, 0);
-    const owedCents = expenses
-      .flatMap((e) => e.shares)
-      .filter((s) => s.memberId === member.id)
-      .reduce((sum, s) => sum + s.cents, 0);
-    const owed = owedCents / 100;
-    const sent = payments
-      .filter((p) => p.fromId === member.id)
-      .reduce((sum, p) => sum + p.amount, 0);
-    const received = payments
-      .filter((p) => p.toId === member.id)
-      .reduce((sum, p) => sum + p.amount, 0);
-    return { member, paid, net: paid - owed + sent - received };
-  });
-  return { total, balances };
-}
-
-export function computeSettlements(balances: Balance[]): Settlement[] {
+/**
+ * Who pays whom so everyone ends at zero. Largest debtor pays largest creditor
+ * first, which needs at most (members - 1) payments. Exact in cents.
+ */
+export function computeSettlements(
+  balances: { member: SafeMember; netCents: number }[]
+): Settlement[] {
   const debtors = balances
-    .filter((b) => b.net < -0.005)
-    .map((b) => ({ member: b.member, amount: -b.net }))
-    .sort((a, b) => b.amount - a.amount);
+    .filter((b) => b.netCents < 0)
+    .map((b) => ({ member: b.member, left: -b.netCents }))
+    .sort((a, b) => b.left - a.left || a.member.order - b.member.order);
   const creditors = balances
-    .filter((b) => b.net > 0.005)
-    .map((b) => ({ member: b.member, amount: b.net }))
-    .sort((a, b) => b.amount - a.amount);
+    .filter((b) => b.netCents > 0)
+    .map((b) => ({ member: b.member, left: b.netCents }))
+    .sort((a, b) => b.left - a.left || a.member.order - b.member.order);
 
   const settlements: Settlement[] = [];
   let i = 0;
   let j = 0;
   while (i < debtors.length && j < creditors.length) {
-    const pay = Math.min(debtors[i].amount, creditors[j].amount);
-    settlements.push({
-      from: debtors[i].member,
-      to: creditors[j].member,
-      amount: pay,
-    });
-    debtors[i].amount -= pay;
-    creditors[j].amount -= pay;
-    if (debtors[i].amount < 0.005) i++;
-    if (creditors[j].amount < 0.005) j++;
+    const pay = Math.min(debtors[i].left, creditors[j].left);
+    settlements.push({ from: debtors[i].member, to: creditors[j].member, amountCents: pay });
+    debtors[i].left -= pay;
+    creditors[j].left -= pay;
+    if (debtors[i].left === 0) i++;
+    if (creditors[j].left === 0) j++;
   }
   return settlements;
 }
 
-export function euro(amount: number) {
-  return new Intl.NumberFormat("de-DE", {
-    style: "currency",
-    currency: "EUR",
-  }).format(amount);
-}
+/* -------------------------------------------------------------------------- */
+/*  Monthly spending history (Europe/Berlin months)                            */
+/* -------------------------------------------------------------------------- */
 
-export type MonthGroup = {
-  monthStart: Date;
-  label: string;
-  expenses: ExpenseWithShares[];
-  payments: Payment[];
+export type LedgerExpense = {
+  id: number;
+  amountCents: number;
+  paidById: number;
+  date: Date;
+  shares: { memberId: number; cents: number }[];
 };
 
-export function groupByMonth(
-  expenses: ExpenseWithShares[],
-  payments: Payment[],
-  monthsBack = 6
-): MonthGroup[] {
-  const key = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
+export type MonthGroup = {
+  key: string; // "2026-11"
+  label: string; // "November 2026"
+  totalCents: number;
+  /** What each member spent on the flat that month: their shares. */
+  shareCents: Record<number, number>;
+  /** What each member paid out of pocket that month. */
+  paidCents: Record<number, number>;
+  count: number;
+};
 
-  const keys = new Set<string>();
-  for (const e of expenses) keys.add(key(e.date));
-  for (const p of payments) keys.add(key(p.createdAt));
+const berlinMonthParts = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Berlin",
+  year: "numeric",
+  month: "2-digit",
+});
+const monthLabel = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC",
+  month: "long",
+  year: "numeric",
+});
 
-  const groups = [...keys]
-    .map((k) => {
-      const [y, m] = k.split("-").map(Number);
-      const start = new Date(y, m, 1);
-      return {
-        monthStart: start,
-        label: start.toLocaleDateString("en-GB", {
-          month: "long",
-          year: "numeric",
-        }),
-        expenses: expenses.filter((e) => key(e.date) === k),
-        payments: payments.filter((p) => key(p.createdAt) === k),
+/** The flat's calendar month of `date`, as "YYYY-MM". */
+export function berlinMonthKey(date: Date): string {
+  const parts = berlinMonthParts.formatToParts(date);
+  const y = parts.find((p) => p.type === "year")!.value;
+  const m = parts.find((p) => p.type === "month")!.value;
+  return `${y}-${m}`;
+}
+
+/**
+ * Groups expenses by the flat's (Berlin) calendar month. Settle-up payments
+ * are deliberately not part of this: paying off February in March would make
+ * March look lopsided. This is "who spent what", not "who owes what".
+ */
+export function groupByMonth(expenses: LedgerExpense[], monthsBack = 6): MonthGroup[] {
+  const groups = new Map<string, MonthGroup>();
+  for (const e of expenses) {
+    const key = berlinMonthKey(e.date);
+    let g = groups.get(key);
+    if (!g) {
+      const [y, m] = key.split("-").map(Number);
+      g = {
+        key,
+        label: monthLabel.format(new Date(Date.UTC(y, m - 1, 1))),
+        totalCents: 0,
+        shareCents: {},
+        paidCents: {},
+        count: 0,
       };
-    })
-    .sort((a, b) => +b.monthStart - +a.monthStart)
-    .slice(0, monthsBack);
-
-  return groups;
+      groups.set(key, g);
+    }
+    g.totalCents += e.amountCents;
+    g.count++;
+    g.paidCents[e.paidById] = (g.paidCents[e.paidById] ?? 0) + e.amountCents;
+    for (const s of e.shares) g.shareCents[s.memberId] = (g.shareCents[s.memberId] ?? 0) + s.cents;
+  }
+  return [...groups.values()].sort((a, b) => (a.key < b.key ? 1 : -1)).slice(0, monthsBack);
 }

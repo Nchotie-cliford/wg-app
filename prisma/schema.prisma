@@ -7,7 +7,7 @@ datasource db {
   // On serverless, point this at a POOLED endpoint (PgBouncer / Neon `-pooler` /
   // Prisma Accelerate). Direct connections make every cold function pay a full
   // TLS + Postgres handshake and can exhaust the connection limit. See .env.example.
-  url = env("DATABASE_URL")
+  url      = env("DATABASE_URL")
 }
 
 model Member {
@@ -22,13 +22,13 @@ model Member {
   order    Int     @unique
 
   // --- auth / anti-bruteforce ---
-  failedPinAttempts Int       @default(0)
-  pinLockedUntil    DateTime?
+  failedPinAttempts   Int       @default(0)
+  pinLockedUntil      DateTime?
   // Bumped to invalidate every existing session for this member (e.g. on PIN change).
-  sessionVersion    Int       @default(0)
+  sessionVersion      Int       @default(0)
   // Set when a flatmate reset this PIN: the temp PIN logs in, but the only
   // reachable page is /set-pin until a new PIN is chosen.
-  mustChangePin     Boolean   @default(false)
+  mustChangePin       Boolean   @default(false)
   // Set from the login screen by someone who can't get in; any logged-in
   // flatmate sees the request in Settings and approves it. Cleared on approve,
   // dismiss, or a successful login (they remembered it after all).
@@ -39,30 +39,41 @@ model Member {
   pinResetById        Int?
   pinResetAt          DateTime?
 
-  cleaningWeeks   CleaningWeek[]
-  expenses         Expense[]
-  shoppingItems    ShoppingItem[]
-  events           Event[]
-  paymentsSent     Payment[]         @relation("paymentFrom")
-  paymentsReceived Payment[]         @relation("paymentTo")
-  recurringPaidBy  RecurringExpense[] @relation("recurringPaidBy")
-  recurringAddedBy RecurringExpense[] @relation("recurringAddedBy")
-  expenseShares    ExpenseShare[]
-  blocks           Block[]
-  rulesCreated     HouseRule[]       @relation("ruleCreatedBy")
-  rulesUpdated     HouseRule[]       @relation("ruleUpdatedBy")
+  cleaningWeeks     CleaningWeek[]
+  expenses          Expense[]
+  expensesCreated   Expense[]          @relation("expenseCreatedBy")
+  shoppingItems     ShoppingItem[]
+  events            Event[]
+  paymentsSent      Payment[]          @relation("paymentFrom")
+  paymentsReceived  Payment[]          @relation("paymentTo")
+  recurringPaidBy   RecurringExpense[] @relation("recurringPaidBy")
+  recurringAddedBy  RecurringExpense[] @relation("recurringAddedBy")
+  expenseShares     ExpenseShare[]
+  blocks            Block[]
+  rulesCreated      HouseRule[]        @relation("ruleCreatedBy")
+  rulesUpdated      HouseRule[]        @relation("ruleUpdatedBy")
+  pushSubscriptions PushSubscription[]
+  notifications     Notification[]
+
+  // Push preferences per category. The in-app inbox always receives
+  // everything; these only decide whether a push is sent to the phone.
+  pushCleaning Boolean @default(true)
+  pushMoney    Boolean @default(true)
 
   @@index([pinResetRequestedAt])
 }
 
 model Payment {
-  id        Int      @id @default(autoincrement())
-  from      Member   @relation("paymentFrom", fields: [fromId], references: [id])
-  fromId    Int
-  to        Member   @relation("paymentTo", fields: [toId], references: [id])
-  toId      Int
-  amount    Float
-  createdAt DateTime @default(now())
+  id          Int       @id @default(autoincrement())
+  from        Member    @relation("paymentFrom", fields: [fromId], references: [id])
+  fromId      Int
+  to          Member    @relation("paymentTo", fields: [toId], references: [id])
+  toId        Int
+  // Whole cents. Money is never stored as floating point.
+  amountCents Int
+  createdAt   DateTime  @default(now())
+  // Null while pending: a payment only counts once the receiver confirms it.
+  confirmedAt DateTime?
 
   @@index([fromId])
   @@index([toId])
@@ -79,8 +90,8 @@ model CleaningTask {
 }
 
 model CleaningSubtask {
-  id     Int          @id @default(autoincrement())
-  task   CleaningTask @relation(fields: [taskId], references: [id])
+  id     Int            @id @default(autoincrement())
+  task   CleaningTask   @relation(fields: [taskId], references: [id])
   taskId Int
   label  String
   order  Int
@@ -90,13 +101,13 @@ model CleaningSubtask {
 }
 
 model CleaningWeek {
-  id            Int          @id @default(autoincrement())
+  id            Int            @id @default(autoincrement())
   weekStart     DateTime
-  task          CleaningTask @relation(fields: [taskId], references: [id])
+  task          CleaningTask   @relation(fields: [taskId], references: [id])
   taskId        Int
-  member        Member       @relation(fields: [memberId], references: [id])
+  member        Member         @relation(fields: [memberId], references: [id])
   memberId      Int
-  done          Boolean      @default(false)
+  done          Boolean        @default(false)
   subtaskChecks SubtaskCheck[]
 
   @@unique([weekStart, taskId])
@@ -122,9 +133,14 @@ model Expense {
   id          Int               @id @default(autoincrement())
   title       String
   category    String
-  amount      Float
+  // Whole cents; always equals the sum of the shares.
+  amountCents Int
   paidBy      Member            @relation(fields: [paidById], references: [id])
   paidById    Int
+  // Who typed it in (may differ from the payer). That person or the payer can
+  // edit or delete it. Null only for rows older than this field.
+  createdBy   Member?           @relation("expenseCreatedBy", fields: [createdById], references: [id])
+  createdById Int?
   date        DateTime          @default(now())
   createdAt   DateTime          @default(now())
   recurring   RecurringExpense? @relation(fields: [recurringId], references: [id])
@@ -133,6 +149,7 @@ model Expense {
 
   @@index([date])
   @@index([paidById])
+  @@index([createdById])
   @@index([category])
   @@index([recurringId, date])
 }
@@ -163,22 +180,22 @@ model Block {
 }
 
 model RecurringExpense {
-  id        Int       @id @default(autoincrement())
-  title     String
-  category  String
-  amount    Float
-  paidBy    Member    @relation("recurringPaidBy", fields: [paidById], references: [id])
-  paidById  Int
-  addedBy   Member    @relation("recurringAddedBy", fields: [addedById], references: [id])
-  addedById Int
-  active    Boolean   @default(true)
-  createdAt DateTime  @default(now())
+  id                  Int       @id @default(autoincrement())
+  title               String
+  category            String
+  amountCents         Int
+  paidBy              Member    @relation("recurringPaidBy", fields: [paidById], references: [id])
+  paidById            Int
+  addedBy             Member    @relation("recurringAddedBy", fields: [addedById], references: [id])
+  addedById           Int
+  active              Boolean   @default(true)
+  createdAt           DateTime  @default(now())
   // "YYYY-MM" (Europe/Berlin) of the last month this bill was generated for.
   // Claimed atomically before generating, so a month is generated at most once
   // even if the cron fires twice, and deleting the generated expense does not
   // make the next daily run recreate it.
   lastGeneratedPeriod String?
-  expenses  Expense[]
+  expenses            Expense[]
 
   @@index([active])
   @@index([paidById])
@@ -225,4 +242,39 @@ model HouseRule {
   @@index([createdAt])
   @@index([createdById])
   @@index([updatedById])
+}
+
+// One row per device/browser that allowed push for a member.
+model PushSubscription {
+  id        Int      @id @default(autoincrement())
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  memberId  Int
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([memberId])
+}
+
+// In-app inbox. Every notification lands here; push is just a delivery
+// channel on top. `dedupeKey` makes sending idempotent: a cron that fires twice
+// (Vercel may deliver more than once) cannot notify anyone twice.
+model Notification {
+  id        Int       @id @default(autoincrement())
+  member    Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  memberId  Int
+  // "cleaning" | "money"
+  category  String
+  title     String
+  body      String
+  url       String
+  dedupeKey String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([memberId, dedupeKey])
+  @@index([memberId, readAt])
+  @@index([memberId, createdAt])
 }

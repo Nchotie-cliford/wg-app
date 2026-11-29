@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireMember } from "@/lib/session";
 import { getMembers, getBalances } from "@/lib/data";
 import { getWeekAssignments, getPastWeeks } from "@/lib/cleaning";
-import { euro } from "@/lib/balances";
+import { formatCents } from "@/lib/money";
 import { Card } from "@/components/ui/Card";
 import { Avatar } from "@/components/ui/Avatar";
 
@@ -27,7 +27,7 @@ export default async function DashboardPage() {
 
   const myTasks = assignments.filter((a) => a.memberId === me.id);
   const missedLastWeek = lastWeek?.rows.filter((r) => !r.done) ?? [];
-  const myBalance = balances.find((b) => b.member.id === me.id)?.net ?? 0;
+  const myBalance = balances.find((b) => b.member.id === me.id)?.netCents ?? 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -95,16 +95,20 @@ export default async function DashboardPage() {
         <Link href="/balances">
           <Card
             className={`animate-pop-in h-full p-4 transition-all hover:-translate-y-0.5 ${
-              myBalance >= -0.005 ? "bg-mint/30" : "bg-coral/20"
+              myBalance >= 0 ? "bg-mint/30" : "bg-coral/20"
             }`}
           >
             <h2 className="font-display font-bold">Your balance ⚖️</h2>
             <p className="mt-1 font-display text-2xl font-extrabold">
-              {myBalance >= 0 ? "+" : ""}
-              {euro(myBalance)}
+              {myBalance > 0 ? "+" : ""}
+              {formatCents(myBalance)}
             </p>
             <p className="text-xs font-semibold text-ink/60">
-              {myBalance >= -0.005 ? "you're owed money" : "you owe the flat"}
+              {myBalance > 0
+                ? "you're owed money"
+                : myBalance < 0
+                  ? "you owe the flat"
+                  : "all square"}
             </p>
           </Card>
         </Link>

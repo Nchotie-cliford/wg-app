@@ -5,6 +5,8 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireMember, loadMember, createSession } from "@/lib/session";
 import { MEMBERS_TAG } from "@/lib/data";
+import { handOverCurrentWeek } from "@/lib/cleaning";
+import { notifyLater } from "@/lib/notify";
 import { hashPin, verifyPin, generateTempPin } from "@/lib/crypto";
 import { EMOJI_OPTIONS, COLOR_OPTIONS } from "@/lib/characters";
 
@@ -203,12 +205,19 @@ export async function setNewPin(
 
 export async function toggleAway() {
   const me = await requireMember();
+  const goingAway = !me.isAway;
   await prisma.member.update({
     where: { id: me.id },
-    data: { isAway: !me.isAway },
+    data: { isAway: goingAway },
   });
 
   revalidateTag(MEMBERS_TAG, "max");
+  // Hand this week's unfinished jobs to whoever is around. Coming back
+  // doesn't take them back: the cover already started.
+  if (goingAway) {
+    const { notices } = await handOverCurrentWeek(me.id);
+    notifyLater(notices);
+  }
   revalidatePath("/settings");
   revalidatePath("/cleaning");
   revalidatePath("/expenses");
