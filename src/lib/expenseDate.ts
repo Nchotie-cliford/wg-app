@@ -53,10 +53,13 @@ export function expenseDateFromInput(
   if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) {
     return { error: "That date doesn't exist 📅" };
   }
-  if (date.getTime() > now.getTime() + DAY_MS) {
+  // Compare calendar days, not instants: otherwise "tomorrow" can slip through
+  // depending on the time of day. "YYYY-MM-DD" sorts chronologically as text.
+  const bounds = expenseDateBounds(now);
+  if (value > bounds.max) {
     return { error: "That's in the future 🔮 Add it when it happens." };
   }
-  if (date.getTime() < now.getTime() - MAX_AGE_DAYS * DAY_MS) {
+  if (value < bounds.min) {
     return { error: "That's more than a year ago 📅" };
   }
   return { date };

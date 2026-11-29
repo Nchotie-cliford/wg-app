@@ -35,13 +35,12 @@ export function expenseNotices(
 
 /** An expense someone else entered was changed: tell everyone involved. */
 export function expenseEditedNotices(
-  expense: ExpenseForNotice,
+  expense: ExpenseForNotice & { updatedAt: Date },
   editorId: number,
   editorName: string,
   memberIds: number[]
 ): NotificationInput[] {
   const share = new Map(expense.shares.map((s) => [s.memberId, s.cents]));
-  const stamp = Date.now();
   return memberIds
     .filter((id) => id !== editorId)
     .map((memberId) => ({
@@ -50,7 +49,9 @@ export function expenseEditedNotices(
       title: `✏️ ${expense.title} was changed`,
       body: `${editorName} edited it: now ${formatCents(expense.amountCents)}, your share ${formatCents(share.get(memberId) ?? 0)}.`,
       url: "/expenses",
-      dedupeKey: `expense-edit:${expense.id}:${stamp}`,
+      // Stable per edit: a retried notification for the same save is a no-op,
+      // while a genuinely new edit (new updatedAt) notifies again.
+      dedupeKey: `expense-edit:${expense.id}:${expense.updatedAt.getTime()}`,
     }));
 }
 
@@ -90,5 +91,32 @@ export function paymentAnsweredNotice(payment: {
       : "They marked it as not received, so it was removed. Have a quick chat?",
     url: "/balances",
     dedupeKey: `payment-answer:${payment.id}`,
+  };
+}
+
+/**
+ * The other side removed a payment: the payer cancelling something not yet
+ * confirmed, or the receiver undoing one they had confirmed. Tell them so the
+ * money doesn't silently disappear from their balances.
+ */
+export function paymentRemovedNotice(payment: {
+  id: number;
+  /** Who gets told; always the flatmate who did not remove it. */
+  memberId: number;
+  otherName: string;
+  amountCents: number;
+  wasConfirmed: boolean;
+}): NotificationInput {
+  return {
+    memberId: payment.memberId,
+    category: "money",
+    title: payment.wasConfirmed
+      ? `↩️ ${payment.otherName} undid the ${formatCents(payment.amountCents)} payment`
+      : `↩️ ${payment.otherName} cancelled the ${formatCents(payment.amountCents)} payment`,
+    body: payment.wasConfirmed
+      ? "It no longer counts in Balances."
+      : "It was still waiting for your confirmation, so it no longer shows as pending.",
+    url: "/balances",
+    dedupeKey: `payment-removed:${payment.id}:${payment.wasConfirmed ? "undo" : "cancel"}`,
   };
 }

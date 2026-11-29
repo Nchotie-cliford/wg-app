@@ -49,10 +49,12 @@ export function NotificationSettings({
   vapidPublicKey,
   pushCleaning,
   pushMoney,
+  pushChat,
 }: {
   vapidPublicKey: string | null;
   pushCleaning: boolean;
   pushMoney: boolean;
+  pushChat: boolean;
 }) {
   const [status, setStatus] = useState<Status>("checking");
   const [message, setMessage] = useState<string | null>(null);
@@ -204,6 +206,12 @@ export function NotificationSettings({
             category="money"
             initial={pushMoney}
           />
+          <PrefToggle
+            label="💬 Chat"
+            hint="New messages in the flat chat"
+            category="chat"
+            initial={pushChat}
+          />
           <div className="flex flex-wrap gap-2">
             <Button onClick={test} disabled={busy} variant="white" className="px-4 py-2 text-sm">
               Send me a test
@@ -234,7 +242,7 @@ function PrefToggle({
 }: {
   label: string;
   hint: string;
-  category: "cleaning" | "money";
+  category: "cleaning" | "money" | "chat";
   initial: boolean;
 }) {
   const [on, setOn] = useState(initial);

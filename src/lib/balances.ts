@@ -18,6 +18,13 @@ export type Settlement = { from: SafeMember; to: SafeMember; amountCents: number
 export function computeSettlements(
   balances: { member: SafeMember; netCents: number }[]
 ): Settlement[] {
+  const total = balances.reduce((sum, b) => sum + b.netCents, 0);
+  if (total !== 0 && process.env.NODE_ENV !== "production") {
+    // A missing share row or a bad payment can leave the flat unbalanced.
+    // Don't fail a page over it, but make it loud during development.
+    console.warn(`[balances] net positions sum to ${total} cents, not zero`);
+  }
+
   const debtors = balances
     .filter((b) => b.netCents < 0)
     .map((b) => ({ member: b.member, left: -b.netCents }))

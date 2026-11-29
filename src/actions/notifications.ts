@@ -40,12 +40,18 @@ export async function removePushSubscription(endpoint: string): Promise<void> {
 }
 
 export async function setPushPreference(
-  category: "cleaning" | "money",
+  category: "cleaning" | "money" | "chat",
   enabled: boolean
 ): Promise<void> {
   const me = await requireMember();
   const data =
-    category === "cleaning" ? { pushCleaning: !!enabled } : category === "money" ? { pushMoney: !!enabled } : null;
+    category === "cleaning"
+      ? { pushCleaning: !!enabled }
+      : category === "money"
+        ? { pushMoney: !!enabled }
+        : category === "chat"
+          ? { pushChat: !!enabled }
+          : null;
   if (!data) return;
   await prisma.member.update({ where: { id: me.id }, data });
   revalidatePath("/settings");

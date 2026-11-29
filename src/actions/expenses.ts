@@ -31,6 +31,7 @@ const NOTICE_SELECT = {
   title: true,
   amountCents: true,
   paidById: true,
+  updatedAt: true,
   shares: { select: { memberId: true, cents: true } },
 } as const;
 

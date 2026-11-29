@@ -27,7 +27,9 @@ export default async function DashboardPage() {
 
   const myTasks = assignments.filter((a) => a.memberId === me.id);
   const missedLastWeek = lastWeek?.rows.filter((r) => !r.done) ?? [];
-  const myBalance = balances.find((b) => b.member.id === me.id)?.netCents ?? 0;
+  const mine = balances.find((b) => b.member.id === me.id);
+  const myBalance = mine?.netCents ?? 0;
+  const myProjectedBalance = mine?.projectedNetCents ?? myBalance;
 
   return (
     <div className="flex flex-col gap-5">
@@ -110,6 +112,12 @@ export default async function DashboardPage() {
                   ? "you owe the flat"
                   : "all square"}
             </p>
+            {myProjectedBalance !== myBalance && (
+              <p className="text-xs font-semibold text-sky">
+                after pending: {myProjectedBalance > 0 ? "+" : ""}
+                {formatCents(myProjectedBalance)}
+              </p>
+            )}
           </Card>
         </Link>
         <Link href="/shopping">

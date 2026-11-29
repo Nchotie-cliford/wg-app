@@ -59,8 +59,30 @@ model Member {
   // everything; these only decide whether a push is sent to the phone.
   pushCleaning Boolean @default(true)
   pushMoney    Boolean @default(true)
+  pushChat     Boolean @default(true)
+
+  // Group chat: highest message id this member has seen (unread = newer
+  // messages from others), and when the chat was last open on screen. Pushes
+  // skip anyone who is looking at the chat right now.
+  chatMessages   ChatMessage[]
+  chatLastReadId Int           @default(0)
+  chatSeenAt     DateTime?
 
   @@index([pinResetRequestedAt])
+}
+
+/// One flat-wide group chat. Deleting a message keeps the row (body emptied,
+/// deletedAt set) so everyone's open chat can pick up the deletion on its next
+/// poll instead of keeping a stale copy.
+model ChatMessage {
+  id        Int       @id @default(autoincrement())
+  author    Member    @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorId  Int
+  body      String
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  @@index([deletedAt])
 }
 
 model Payment {
@@ -143,6 +165,7 @@ model Expense {
   createdById Int?
   date        DateTime          @default(now())
   createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
   recurring   RecurringExpense? @relation(fields: [recurringId], references: [id])
   recurringId Int?
   shares      ExpenseShare[]
