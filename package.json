@@ -4,10 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && prisma migrate deploy && next build",
+    "build": "prisma generate && next build",
+    "postbuild": "prisma migrate deploy",
+    "db:migrate": "prisma migrate deploy",
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test tests/money.test.ts tests/balances.test.ts tests/rotation.test.ts tests/expenseDate.test.ts",
     "reset-pin": "tsx --env-file-if-exists=.env scripts/reset-pin.ts"
   },
   "dependencies": {

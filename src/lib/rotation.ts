@@ -41,7 +41,8 @@ const REPEAT_PENALTY = 1e12;
  * once every 4 weeks) at the best possible fairness; above ~8 fairness slips.
  */
 const VARIETY_WEIGHT = 2;
-/** The search is exhaustive; beyond this many combinations it would be slow. */
+/** Above this many combinations the exhaustive search is replaced by a greedy
+ * planner (still deterministic, just not guaranteed optimal). */
 const MAX_COMBINATIONS = 200_000;
 
 function gcd(a: number, b: number): number {
@@ -140,17 +141,58 @@ export function planWeek(input: PlanInput): Map<number, number> {
   const needJob = people.filter((p) => !alreadyHasJob.has(p.id));
   const maxPerPerson = people.length > tasks.length ? 1 : Infinity;
 
-  if (Math.pow(people.length, free.length) > MAX_COMBINATIONS) {
-    throw new Error("Too many cleaning jobs or flatmates for the planner");
-  }
+  const load = new Map(baseLoad);
+  const count = new Map(people.map((p) => [p.id, 0]));
+  for (const id of alreadyHasJob) if (count.has(id)) count.set(id, 1);
 
+  /** Fairness impact of giving `weight` to `memberId` right now. */
+  const fairnessDelta = (memberId: number, weight: number) => {
+    const d = (debt.get(memberId) ?? 0) + share - load.get(memberId)!;
+    return (d - weight * scale) ** 2 - d * d;
+  };
+
+  if (Math.pow(people.length, free.length) > MAX_COMBINATIONS) {
+    // Too many combinations for an exhaustive search: deterministic greedy
+    // fallback, heaviest job first. pairCost still makes a repeat last-resort.
+    const ordered = [...free].sort(
+      (a, b) => b.weight - a.weight || a.order - b.order || a.id - b.id
+    );
+    const assigned = new Map<number, number>();
+    const mustGiveEveryoneAJob = needJob.length <= free.length;
+    for (let i = 0; i < ordered.length; i++) {
+      const task = ordered[i];
+      const candidates = people.filter((p) => count.get(p.id)! < maxPerPerson);
+      if (candidates.length === 0) break;
+      const withoutJob = candidates.filter((p) => count.get(p.id) === 0);
+      const pool =
+        mustGiveEveryoneAJob &&
+        withoutJob.length > 0 &&
+        ordered.length - i <= withoutJob.length
+          ? withoutJob
+          : candidates;
+      let pick = pool[0];
+      let pickCost = Infinity;
+      for (const p of pool) {
+        const cost = pairCost(task.id, p.id) + fairnessDelta(p.id, task.weight);
+        if (cost < pickCost) {
+          pickCost = cost;
+          pick = p;
+        }
+      }
+      assigned.set(task.id, pick.id);
+      load.set(pick.id, load.get(pick.id)! + task.weight * scale);
+      count.set(pick.id, count.get(pick.id)! + 1);
+    }
+    for (const task of free) {
+      const memberId = assigned.get(task.id);
+      if (memberId !== undefined) result.set(task.id, memberId);
+    }
+    return result;
+  }
 
   let best: number[] | null = null;
   let bestCost = Infinity;
   const choice: number[] = new Array(free.length);
-  const load = new Map(baseLoad);
-  const count = new Map(people.map((p) => [p.id, 0]));
-  for (const id of alreadyHasJob) if (count.has(id)) count.set(id, 1);
 
   const search = (i: number, extra: number) => {
     if (extra >= bestCost) return; // pairCost never decreases, so prune

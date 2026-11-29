@@ -65,13 +65,19 @@ export function parseEuroCents(input: string): number {
 /** "1.234.567" with sep "." -> true: 1-3 digits, then groups of exactly 3. */
 function isGroupedThousands(s: string, sep: "." | ","): boolean {
   const esc = sep === "." ? "\\." : ",";
-  return new RegExp(`^\\d{1,3}(${esc}\\d{3})+$`).test(s);
+  if (!new RegExp(`^\\d{1,3}(${esc}\\d{3})+$`).test(s)) return false;
+  // "0.123" looks like a (short) group, but a leading zero never belongs to a
+  // thousands grouping: reject it so it cannot silently become 123 €.
+  return !s.startsWith(`0${sep}`);
 }
 
 const eurFormat = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 
 /** 123456 -> "1.234,56 €". */
 export function formatCents(cents: number): string {
+  if (!Number.isInteger(cents) && process.env.NODE_ENV !== "production") {
+    throw new Error(`formatCents expects integer cents, received ${cents}`);
+  }
   // Avoid "-0,00 €".
   return eurFormat.format((cents === 0 ? 0 : cents) / 100);
 }

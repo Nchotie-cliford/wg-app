@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireMember } from "@/lib/session";
 import { parseEuroCents } from "@/lib/money";
 import { notifyLater } from "@/lib/notify";
-import { paymentPendingNotice, paymentAnsweredNotice } from "@/lib/moneyNotifications";
+import { paymentPendingNotice, paymentAnsweredNotice, paymentRemovedNotice } from "@/lib/moneyNotifications";
 
 /**
  * Payments are two-step: the payer records "I paid you", the receiver confirms
@@ -93,21 +93,47 @@ export async function rejectPayment(formData: FormData) {
 /**
  * Removing a payment: the payer can cancel it while it is still pending (a
  * typo, wrong person). Once confirmed only the receiver can undo it, since
- * they are the one who vouched for it.
+ * they are the one who vouched for it. The other side is told either way.
  */
 export async function deletePayment(formData: FormData) {
   const me = await requireMember();
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return;
 
-  const { count } = await prisma.payment.deleteMany({
-    where: {
-      id,
-      OR: [
-        { fromId: me.id, confirmedAt: null },
-        { toId: me.id, confirmedAt: { not: null } },
-      ],
+  const allowed = {
+    id,
+    OR: [
+      { fromId: me.id, confirmedAt: null },
+      { toId: me.id, confirmedAt: { not: null } },
+    ],
+  };
+
+  const payment = await prisma.payment.findFirst({
+    where: allowed,
+    select: {
+      id: true,
+      fromId: true,
+      toId: true,
+      amountCents: true,
+      confirmedAt: true,
+      from: { select: { name: true } },
+      to: { select: { name: true } },
     },
   });
-  if (count > 0) revalidateBalances();
+  if (!payment) return;
+
+  const { count } = await prisma.payment.deleteMany({ where: allowed });
+  if (count === 0) return;
+
+  const wasConfirmed = payment.confirmedAt !== null;
+  notifyLater([
+    paymentRemovedNotice({
+      id: payment.id,
+      memberId: wasConfirmed ? payment.fromId : payment.toId,
+      otherName: wasConfirmed ? payment.to.name : payment.from.name,
+      amountCents: payment.amountCents,
+      wasConfirmed,
+    }),
+  ]);
+  revalidateBalances();
 }

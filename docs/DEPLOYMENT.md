@@ -1,16 +1,21 @@
 # Deployment
 
 Deploys run through **Vercel's Git integration** — push/merge to `main` and
-Vercel builds and deploys. The build command
-(`prisma generate && prisma migrate deploy && next build`) applies any pending
-database migrations before building, using the `DATABASE_URL` already set in the
-Vercel project.
+Vercel builds and deploys with `npm run build`. That runs
+`prisma generate && next build`, and only **after a successful build** the
+`postbuild` script applies pending migrations (`prisma migrate deploy`) using the
+`DATABASE_URL` set in the Vercel project. A failed build therefore leaves the
+database untouched and the current deployment serving.
 
-The `20260902120000_security_and_perf` migration is **additive and
-backward-compatible** (new `Member` columns + indexes only), so there is no
-canary/blue-green step: the currently-live code keeps working against the
-migrated schema until the new build is promoted. Rollback = re-promote the
-previous deployment in Vercel.
+Migrations that drop or rename columns (for example the money → cents one) are
+still not backward-compatible with the deployment that is live during the
+promotion. Prefer expand/contract for those: ship the new columns and backfill,
+deploy code that reads them, and drop the old columns in a later release.
+Additive migrations need no special handling. Rollback = re-promote the previous
+deployment in Vercel (and reverse the migration by hand if it was destructive).
+
+Migrations can also be applied by hand with `npm run db:migrate` (or
+`npx prisma migrate deploy`) against a direct/unpooled URL.
 
 ## One-time setup
 
@@ -24,17 +29,18 @@ Add these in **Vercel → project → Settings → Environment Variables**, scop
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | `openssl rand -base64 32` |
 
 `DATABASE_URL` is already configured. It must be reachable for DDL during the
-build; if it points at a transaction-mode pooler that rejects `prisma migrate
-deploy` (e.g. Supabase :6543), either switch it to the direct/session URL or run
-`npx prisma migrate deploy` once by hand against a direct URL and drop
-`prisma migrate deploy` from the build command.
+`postbuild` step. If it points at a transaction-mode pooler that rejects
+`prisma migrate deploy` (e.g. Supabase :6543), either use the direct/session URL
+for the build environment, or apply migrations by hand
+(`DATABASE_URL=<direct url> npm run db:migrate`) and remove the `postbuild`
+script so deploys do not fail on DDL.
 
 ## Go live
 
 1. Add the three variables above in Vercel.
-2. Merge to `main`. Vercel builds → runs the migration → deploys.
-3. Everyone is signed out once (the session cookie format changed) and logs
-   back in with their existing PIN.
+2. Merge to `main`. Vercel builds → applies migrations in `postbuild` → deploys.
+3. If `SESSION_SECRET` changed, everyone is signed out once and logs back in
+   with their existing PIN.
 
 ## After go-live
 
