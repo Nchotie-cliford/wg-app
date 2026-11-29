@@ -34,7 +34,10 @@ function useIsIOS() {
   return useSyncExternalStore(
     noopSubscribe,
     () =>
-      /iphone|ipad|ipod/i.test(window.navigator.userAgent) &&
+      (/iphone|ipad|ipod/i.test(window.navigator.userAgent) ||
+        // iPadOS 13+ reports a desktop Mac user agent; touch support gives it away.
+        (/macintosh/i.test(window.navigator.userAgent) &&
+          window.navigator.maxTouchPoints > 1)) &&
       !("MSStream" in window),
     () => false
   );
