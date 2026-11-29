@@ -6,6 +6,9 @@ import { requireMember } from "@/lib/session";
 import { euroToCents, splitEvenCents } from "@/lib/money";
 import { euro } from "@/lib/balances";
 import { CATEGORIES } from "@/lib/categories";
+import { getMembers } from "@/lib/data";
+import { notifyLater } from "@/lib/notify";
+import { expenseNotices } from "@/lib/moneyNotifications";
 
 const CATEGORY_NAMES = new Set<string>(CATEGORIES.map((c) => c.name));
 const MAX_TITLE = 80;
@@ -75,7 +78,14 @@ export async function addExpense(
     shares = splitEvenCents(totalCents, splitWith, paidById);
   }
 
-  await prisma.expense.create({
+  const created = await prisma.expense.create({
+    select: {
+      id: true,
+      title: true,
+      amount: true,
+      paidById: true,
+      shares: { select: { memberId: true, cents: true } },
+    },
     data: {
       title,
       category,
@@ -89,6 +99,13 @@ export async function addExpense(
       },
     },
   });
+
+  const payerName =
+    paidById === me.id
+      ? me.name
+      : ((await getMembers()).find((m) => m.id === paidById)?.name ?? "Someone");
+  notifyLater(expenseNotices(created, payerName));
+
   revalidatePath("/expenses");
   revalidatePath("/balances");
   revalidatePath("/");

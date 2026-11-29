@@ -51,6 +51,13 @@ model Member {
   blocks           Block[]
   rulesCreated     HouseRule[]       @relation("ruleCreatedBy")
   rulesUpdated     HouseRule[]       @relation("ruleUpdatedBy")
+  pushSubscriptions PushSubscription[]
+  notifications     Notification[]
+
+  // Push preferences per category. The in-app inbox always receives
+  // everything; these only decide whether a push is sent to the phone.
+  pushCleaning Boolean @default(true)
+  pushMoney    Boolean @default(true)
 
   @@index([pinResetRequestedAt])
 }
@@ -225,4 +232,39 @@ model HouseRule {
   @@index([createdAt])
   @@index([createdById])
   @@index([updatedById])
+}
+
+// One row per device/browser that allowed push for a member.
+model PushSubscription {
+  id        Int      @id @default(autoincrement())
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  memberId  Int
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([memberId])
+}
+
+// In-app inbox. Every notification lands here; push is just a delivery
+// channel on top. `dedupeKey` makes sending idempotent: a cron that fires twice
+// (Vercel may deliver more than once) cannot notify anyone twice.
+model Notification {
+  id        Int       @id @default(autoincrement())
+  member    Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  memberId  Int
+  // "cleaning" | "money"
+  category  String
+  title     String
+  body      String
+  url       String
+  dedupeKey String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([memberId, dedupeKey])
+  @@index([memberId, readAt])
+  @@index([memberId, createdAt])
 }

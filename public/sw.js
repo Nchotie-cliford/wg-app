@@ -1,6 +1,6 @@
 /* WG App service worker — offline shell + install support */
 // Bump on any change to caching behaviour: `activate` deletes every other cache.
-const CACHE = "wg-app-v2";
+const CACHE = "wg-app-v3";
 const OFFLINE_URL = "/offline";
 const PRECACHE = [
   OFFLINE_URL,
@@ -10,6 +10,7 @@ const PRECACHE = [
   "/icon-maskable-192.png",
   "/icon-maskable-512.png",
   "/apple-touch-icon.png",
+  "/badge-96.png",
 ];
 
 /**
@@ -122,4 +123,61 @@ self.addEventListener("message", (event) => {
       })
     );
   }
+});
+
+/* -------------------------------------------------------------------------- */
+/*  Push notifications                                                         */
+/* -------------------------------------------------------------------------- */
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  const title = data.title || "WG App";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || "",
+      icon: "/icon-192.png",
+      // Android status-bar icon: must be a white silhouette on transparent.
+      badge: "/badge-96.png",
+      tag: data.tag,
+      data: { url: data.url || "/" },
+    })
+  );
+});
+
+// Tapping a notification focuses an open WG App window (navigating it to the
+// notification's page) or opens a new one.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
+      const win = wins.find((w) => new URL(w.url).origin === self.location.origin);
+      if (win) {
+        return win.focus().then((w) => (w && "navigate" in w ? w.navigate(target) : w));
+      }
+      return self.clients.openWindow(target);
+    })
+  );
+});
+
+// The browser rotated this device's push subscription: tell the server.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  const old = event.oldSubscription;
+  event.waitUntil(
+    self.registration.pushManager
+      .subscribe(old ? old.options : { userVisibleOnly: true })
+      .then((sub) =>
+        fetch("/api/push/resubscribe", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ oldEndpoint: old && old.endpoint, subscription: sub.toJSON() }),
+        })
+      )
+      .catch(() => {})
+  );
 });

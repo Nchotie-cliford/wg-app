@@ -9,13 +9,20 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { MemberEditor } from "./MemberEditor";
 import { PinForm } from "./PinForm";
 import { FlatmatePinReset } from "./FlatmatePinReset";
+import { NotificationSettings } from "./NotificationSettings";
+import { prisma } from "@/lib/prisma";
+import { vapidPublicKey } from "@/lib/notify";
 
 export default async function SettingsPage() {
   const me = await requireMember();
-  const [allMembers, pendingResets, recentResetRows] = await Promise.all([
+  const [allMembers, pendingResets, recentResetRows, prefs] = await Promise.all([
     getMembers(),
     getPendingPinResets(),
     getRecentPinResets(),
+    prisma.member.findUniqueOrThrow({
+      where: { id: me.id },
+      select: { pushCleaning: true, pushMoney: true },
+    }),
   ]);
   const others = allMembers.filter((m) => m.id !== me.id);
   // Your own request is not yours to approve — you're already in.
@@ -39,6 +46,12 @@ export default async function SettingsPage() {
       <MemberEditor member={me} />
 
       <InstallPrompt />
+
+      <NotificationSettings
+        vapidPublicKey={vapidPublicKey()}
+        pushCleaning={prefs.pushCleaning}
+        pushMoney={prefs.pushMoney}
+      />
 
       <Card className="flex flex-col items-start gap-3 p-4">
         <h2 className="font-display text-lg font-bold">

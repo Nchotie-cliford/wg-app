@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { BottomNav } from "@/components/nav/BottomNav";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { UserChip, UserChipFallback } from "./UserChip";
+import { NotificationBell } from "./NotificationBell";
 
 export default function MainLayout({
   children,
@@ -16,9 +17,14 @@ export default function MainLayout({
           <span className="text-2xl">🏠</span>
           <span className="font-display text-xl font-extrabold">WG App</span>
         </Link>
-        <Suspense fallback={<UserChipFallback />}>
-          <UserChip />
-        </Suspense>
+        <div className="flex items-center gap-2">
+          <Suspense fallback={null}>
+            <NotificationBell />
+          </Suspense>
+          <Suspense fallback={<UserChipFallback />}>
+            <UserChip />
+          </Suspense>
+        </div>
       </header>
       <main className="flex-1 px-4 pb-28">
         <InstallPrompt variant="banner" />

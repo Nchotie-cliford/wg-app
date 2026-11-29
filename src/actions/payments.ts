@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireMember } from "@/lib/session";
+import { notifyLater } from "@/lib/notify";
+import { paymentNotice } from "@/lib/moneyNotifications";
 
 export async function confirmPayment(formData: FormData) {
   const me = await requireMember();
@@ -19,9 +21,11 @@ export async function confirmPayment(formData: FormData) {
   if (!to) return;
 
   // Payer is always the session member — never taken from the form.
-  await prisma.payment.create({
+  const payment = await prisma.payment.create({
     data: { fromId: me.id, toId, amount: Math.round(amount * 100) / 100 },
+    select: { id: true, toId: true, amount: true },
   });
+  notifyLater([paymentNotice({ ...payment, fromName: me.name })]);
   revalidatePath("/balances");
   revalidatePath("/");
 }

@@ -1,6 +1,8 @@
 import "server-only";
 import { prisma } from "./prisma";
 import { splitEvenCents } from "./money";
+import { notify, type NotificationInput } from "./notify";
+import { expenseNotices } from "./moneyNotifications";
 
 const berlinMonth = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Berlin",
@@ -33,12 +35,15 @@ export async function generateDueRecurringExpenses(date = new Date()) {
         OR: [{ lastGeneratedPeriod: null }, { lastGeneratedPeriod: { not: period } }],
       },
     }),
-    prisma.member.findMany({ select: { id: true } }),
+    prisma.member.findMany({ select: { id: true, name: true } }),
   ]);
   if (due.length === 0) return;
 
+  const nameOf = new Map(members.map((m) => [m.id, m.name]));
+  const notices: NotificationInput[] = [];
+
   for (const r of due) {
-    await prisma.$transaction(async (tx) => {
+    const created = await prisma.$transaction(async (tx) => {
       // Claim the month. The conditional update serialises on the row, so of
       // two concurrent runs exactly one sees count === 1; the other skips.
       const claimed = await tx.recurringExpense.updateMany({
@@ -48,7 +53,7 @@ export async function generateDueRecurringExpenses(date = new Date()) {
         },
         data: { lastGeneratedPeriod: period },
       });
-      if (claimed.count === 0) return;
+      if (claimed.count === 0) return null;
 
       const totalCents = Math.round(r.amount * 100);
       const shares = splitEvenCents(
@@ -56,7 +61,14 @@ export async function generateDueRecurringExpenses(date = new Date()) {
         members.map((m) => m.id),
         r.paidById
       );
-      await tx.expense.create({
+      return tx.expense.create({
+        select: {
+          id: true,
+          title: true,
+          amount: true,
+          paidById: true,
+          shares: { select: { memberId: true, cents: true } },
+        },
         data: {
           title: r.title,
           category: r.category,
@@ -72,5 +84,18 @@ export async function generateDueRecurringExpenses(date = new Date()) {
         },
       });
     });
+    if (created) {
+      notices.push(
+        ...expenseNotices(created, nameOf.get(r.paidById) ?? "Someone", { recurring: true })
+      );
+    }
+  }
+
+  // After the loop, outside any transaction: a push failure must never roll
+  // back (and so re-generate) a bill.
+  try {
+    await notify(notices);
+  } catch (err) {
+    console.error("[recurring] notify failed", err);
   }
 }
